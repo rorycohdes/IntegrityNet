@@ -1,3 +1,5 @@
 numpy
 opencv-python
 deepface
+mediapipe
+tf-keras

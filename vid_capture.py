@@ -14,39 +14,36 @@ def main() -> int:
         )
         return 1
 
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
 
-        #count of the amount of time the faces as been detected instead of checking every frame
-        counter = 0
+    #count of the amount of time the faces as been detected instead of checking every frame
+    counter = 0
 
-        face_match = False
+    face_match = False
 
-        reference_image = cv2.imread('reference_image.jpg')
+    reference_image = cv2.imread('reference_image.jpg')
 
-        def check_face(frame):
-            global face_match
+    def check_face(frame):
+        global face_match
 
-            try:
-                if DeepFace.verify(frame, reference_image.copy())['verified']:
-                    face_match = True
-                else:
-                    face_match = False
-
-            except ValueError:
+        try:
+            if DeepFace.verify(frame, reference_image.copy())['verified']:
+                face_match = True
+            else:
                 face_match = False
+
+        except ValueError:
+            face_match = False
 
 
     while True:
         ret, frame = cap.read()
         
-        if not ret or frame is None:
-                print("Warning: empty frame received; stopping.", file=sys.stderr)
-                break
-
+        if ret:
                 if counter % 30 == 0:
                     try:
-                        threading.Thread(target=check_face, args=(frame,copy(),)).start()
+                        threading.Thread(target=check_face, args=(frame.copy(),)).start()
 
                     #catches value error if face is not detected so that if it does not detect the face it does not break the program
                     except ValueError:
