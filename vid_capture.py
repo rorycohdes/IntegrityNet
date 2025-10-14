@@ -38,12 +38,14 @@ def main() -> int:
 
 
     while True:
-        ret, frame = cap.read()
+        success, image = cap.read()
+
+        start_time = time.time()
         
-        if ret:
+        if success:
                 if counter % 30 == 0:
                     try:
-                        threading.Thread(target=check_face, args=(frame.copy(),)).start()
+                        threading.Thread(target=check_face, args=(image.copy(),)).start()
 
                     #catches value error if face is not detected so that if it does not detect the face it does not break the program
                     except ValueError:
@@ -51,16 +53,34 @@ def main() -> int:
                 counter += 1
 
                 if face_match:
-                    cv2.putText(frame, 'Match!', (20, 450), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 255, 0), 3)
+                    cv2.putText(image, 'Match!', (20, 450), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 255, 0), 3)
                 else:
-                    cv2.putText(frame, 'No Match!', (20, 450), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 255), 3)
+                    cv2.putText(image, 'No Match!', (20, 450), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 255), 3)
                 
-                cv2.imshow('video', frame)
+
+        # Flip + convert img from BGR to RGB
+        image = cv2.cvtColor(cv2.flip(image, 1), cv2.COLOR_BGR2RGB)
+
+        # To improve performance
+        image.flags.writeable = False
+    
+        # Get the result
+        results = face_mesh.process(image)
+        image.flags.writeable = True
+
+        # Convert the color space from RGB to BGR
+        image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+
+        (img_h, img_w, img_c) = image.shape
+        face_2d = []
+        face_3d = []
 
 
-        cv2.imshow('frame', frame)
+        cv2.imshow('face recognition and head pose estimation', image)
+
         if cv2.waitKey(1) & 0xFF == ord('q'):
             break
+
 
     cap.release()
     cv2.destroyAllWindows()
