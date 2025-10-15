@@ -93,12 +93,17 @@ def main() -> int:
 
         if results.multi_face_landmarks:
             for face_landmarks in results.multi_face_landmarks:
+                nose_2d = None
+                nose_3d = None
+                
                 for idx, lm in enumerate(face_landmarks.landmark):
+                   # Capture nose tip separately
+                   if idx == 1:
+                        nose_2d = (lm.x * img_w, lm.y * img_h)
+                        nose_3d = (lm.x * img_w, lm.y * img_h, lm.z * 3000)
+                   
+                   # Capture other facial landmarks for head pose estimation
                    if idx == 3 or idx == 263 or idx == 61 or idx == 291 or idx == 199:
-                        if idx == 1:
-                            nose_2d = (lm.x * img_w, lm.y * img_h)
-                            nose_3d = (lm.x * img_w, lm.y * img_h, lm.z * 3000)
-                        
                         x, y = int(lm.x * img_w), int(lm.y * img_h)
 
                         #get the 2d and 3d coordinates of the face
@@ -149,12 +154,13 @@ def main() -> int:
 
 
                 #Display the nose direction
-                nose_3d_projection, jacobian = cv2.projectPoints(nose_3d, rot_vec, trans_vec, cam_matrix, dist_matrix)
+                if nose_3d is not None and nose_2d is not None:
+                    nose_3d_projection, jacobian = cv2.projectPoints(np.array([nose_3d], dtype=np.float64), rot_vec, trans_vec, cam_matrix, dist_matrix)
 
-                p1 = (int(nose_2d[0]), int(nose_2d[1]))
-                p2 = (int(nose_2d[0] + y * y), int(nose_2d[1] - x * 10))
+                    p1 = (int(nose_2d[0]), int(nose_2d[1]))
+                    p2 = (int(nose_2d[0] + y * 10), int(nose_2d[1] - x * 10))
 
-                cv2.line(image, p1, p2, (255, 0, 0), 3)
+                    cv2.line(image, p1, p2, (255, 0, 0), 3)
 
                 cv2.putText(image, text, (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 255, 0), 2)
 

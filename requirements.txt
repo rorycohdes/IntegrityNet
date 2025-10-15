@@ -2,4 +2,4 @@ numpy
 opencv-python
 deepface
 mediapipe
-tf-kerasis 
+tf-keras
