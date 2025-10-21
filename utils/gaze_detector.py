@@ -1,5 +1,6 @@
 import cv2
 import mediapipe as mp
+import numpy as np
 
 mp_face_mesh = mp.solutions.face_mesh
 face_mesh = mp_face_mesh.FaceMesh(
@@ -9,6 +10,15 @@ face_mesh = mp_face_mesh.FaceMesh(
     min_detection_confidence=0.5
 )
 
+# Standard 3D face model coordinates
+face_3d = np.array([
+    [0.0, 0.0, 0.0],            # Nose tip
+    [0.0, -330.0, -65.0],       # Chin
+    [-225.0, 170.0, -135.0],    # Left eye left corner
+    [225.0, 170.0, -135.0],     # Right eye right corner
+    [-150.0, -150.0, -125.0],   # Left Mouth corner
+    [150.0, -150.0, -125.0]     # Right mouth corner
+], dtype=np.float64)
 
 cap = cv2.VideoCapture(0)
 
