@@ -40,7 +40,32 @@ while cap.isOpened():
                 
                 # Draw all landmarks to see them
                 cv2.circle(img, (x, y), 1, (0, 255, 0), -1)
+
+            # Get the specific landmarks that correspond to our 3D model
+            face_2d_head = np.array([
+                face_2d[1],      # Nose
+                face_2d[199],    # Chin
+                face_2d[33],     # Left eye left corner
+                face_2d[263],    # Right eye right corner
+                face_2d[61],     # Left mouth corner
+                face_2d[291]     # Right mouth corner
+            ], dtype=np.float64)
+
+            # The camera matrix
+            focal_length = 1 * img_w
+            cam_matrix = np.array([ [focal_length, 0, img_h / 2],
+                                    [0, focal_length, img_w / 2],
+                                    [0, 0, 1]])
     
+
+            # Solve for head pose
+            success, rotation_vec, translation_vec = cv2.solvePnP(
+                face_3d, 
+                face_2d_head, 
+                cam_matrix, 
+                dist_coeffs, 
+                flags=cv2.SOLVEPNP_ITERATIVE
+            ) 
     cv2.imshow('Face Detection', img)
     
     if cv2.waitKey(5) & 0xFF == ord('q'):
