@@ -39,7 +39,7 @@ while cap.isOpened():
                 face_2d.append((x, y))
                 
                 # Draw all landmarks to see them
-                cv2.circle(img, (x, y), 1, (0, 255, 0), -1)
+                #cv2.circle(img, (x, y), 1, (0, 255, 0), -1)
 
             # Get the specific landmarks that correspond to our 3D model
             face_2d_head = np.array([
@@ -57,6 +57,8 @@ while cap.isOpened():
                                     [0, focal_length, img_w / 2],
                                     [0, 0, 1]])
     
+            # Distortion coefficients 
+            dist_coeffs = np.zeros((4, 1), dtype=np.float64)
 
             # Solve for head pose
             success, rotation_vec, translation_vec = cv2.solvePnP(
@@ -66,6 +68,16 @@ while cap.isOpened():
                 dist_coeffs, 
                 flags=cv2.SOLVEPNP_ITERATIVE
             ) 
+
+            # Project 3D axis to 2D
+            nose_2d = face_2d_head[0].astype(np.int32)
+            axis = np.float32([[0, 0, 0], [0, 0, 300]]).reshape(-1, 3)
+            axis_2d, _ = cv2.projectPoints(axis, rotation_vec, translation_vec, cam_matrix, dist_coeffs)
+
+            # Draw the line
+            cv2.line(img, nose_2d, tuple(np.ravel(axis_2d[1]).astype(np.int32)), (0, 255, 255), 3)
+
+
     cv2.imshow('Face Detection', img)
     
     if cv2.waitKey(5) & 0xFF == ord('q'):
