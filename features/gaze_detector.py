@@ -32,6 +32,10 @@ reye_3d[:,0] -= 225
 reye_3d[:,1] -= 175
 reye_3d[:,2] += 135
 
+# Gaze scores from the previous frame
+last_lx, last_rx = 0, 0
+last_ly, last_ry = 0, 0
+
 cap = cv2.VideoCapture(0)
 
 while cap.isOpened():
@@ -63,10 +67,34 @@ while cap.isOpened():
 
             face_2d = np.asarray(face_2d)
 
-            # Calculate where iris is within the eye horizontally
+            # Calculate left x gaze score
             if (face_2d[243,0] - face_2d[130,0]) != 0:
                 lx_score = (face_2d[468,0] - face_2d[130,0]) / (face_2d[243,0] - face_2d[130,0])
-                print(f"Left gaze X: {lx_score}")  
+                if abs(lx_score - last_lx) < threshold:
+                    lx_score = (lx_score + last_lx) / 2
+                last_lx = lx_score
+
+            # Calculate left y gaze score
+            if (face_2d[23,1] - face_2d[27,1]) != 0:
+                ly_score = (face_2d[468,1] - face_2d[27,1]) / (face_2d[23,1] - face_2d[27,1])
+                if abs(ly_score - last_ly) < threshold:
+                    ly_score = (ly_score + last_ly) / 2
+                last_ly = ly_score
+
+            # Calculate right x gaze score
+            if (face_2d[359,0] - face_2d[463,0]) != 0:
+                rx_score = (face_2d[473,0] - face_2d[463,0]) / (face_2d[359,0] - face_2d[463,0])
+                if abs(rx_score - last_rx) < threshold:
+                    rx_score = (rx_score + last_rx) / 2
+                last_rx = rx_score
+
+            # Calculate right y gaze score
+            if (face_2d[253,1] - face_2d[257,1]) != 0:
+                ry_score = (face_2d[473,1] - face_2d[257,1]) / (face_2d[253,1] - face_2d[257,1])
+                if abs(ry_score - last_ry) < threshold:
+                    ry_score = (ry_score + last_ry) / 2
+                last_ry = ry_score
+
 
             # The camera matrix
             focal_length = 1 * img_w
