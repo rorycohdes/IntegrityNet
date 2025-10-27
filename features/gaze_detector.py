@@ -2,6 +2,23 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
+
+############## PARAMETERS #######################################################
+
+# Set these values to show/hide certain vectors of the estimation
+draw_gaze = True
+draw_full_axis = True
+draw_headpose = False
+
+# Gaze Score multiplier (Higher multiplier = Gaze affects headpose estimation more)
+x_score_multiplier = 10
+y_score_multiplier = 10
+
+# Threshold of how close scores should be to average between frames
+threshold = .3
+
+#################################################################################
+
 mp_face_mesh = mp.solutions.face_mesh
 face_mesh = mp_face_mesh.FaceMesh(
     static_image_mode=False,
@@ -9,7 +26,6 @@ face_mesh = mp_face_mesh.FaceMesh(
     max_num_faces=2,
     min_detection_confidence=0.5
 )
-
 
 face_3d = np.array([
     [0.0, 0.0, 0.0],            # Nose tip
