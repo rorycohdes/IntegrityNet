@@ -20,7 +20,17 @@ face_3d = np.array([
     [150.0, -150.0, -125.0]     # Right mouth corner
 ], dtype=np.float64)
 
+# Shift coordinate system to left eye
+leye_3d = np.array(face_3d)
+leye_3d[:,0] += 225
+leye_3d[:,1] -= 175
+leye_3d[:,2] += 135
 
+# Shift coordinate system to right eye
+reye_3d = np.array(face_3d)
+reye_3d[:,0] -= 225
+reye_3d[:,1] -= 175
+reye_3d[:,2] += 135
 
 cap = cv2.VideoCapture(0)
 
