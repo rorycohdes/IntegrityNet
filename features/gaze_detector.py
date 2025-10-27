@@ -112,7 +112,18 @@ while cap.isOpened():
                 cam_matrix, 
                 dist_coeffs, 
                 flags=cv2.SOLVEPNP_ITERATIVE
-            ) 
+            )
+
+
+            # Modify rotation vector based on gaze
+            l_gaze_rvec = np.array(l_rvec)
+            l_gaze_rvec[2][0] -= (lx_score - 0.5) * 10  # Adjust yaw
+            l_gaze_rvec[0][0] += (ly_score - 0.5) * 10  # Adjust pitch
+
+            r_gaze_rvec = np.array(r_rvec)
+            r_gaze_rvec[2][0] -= (rx_score-.5) * x_score_multiplier
+            r_gaze_rvec[0][0] += (ry_score-.5) * y_score_multiplier
+
 
             # Project 3D axis to 2D
             nose_2d = face_2d_head[0].astype(np.int32)
