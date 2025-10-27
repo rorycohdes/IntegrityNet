@@ -10,7 +10,7 @@ face_mesh = mp_face_mesh.FaceMesh(
     min_detection_confidence=0.5
 )
 
-# Standard 3D face model coordinates
+
 face_3d = np.array([
     [0.0, 0.0, 0.0],            # Nose tip
     [0.0, -330.0, -65.0],       # Chin
@@ -19,6 +19,8 @@ face_3d = np.array([
     [-150.0, -150.0, -125.0],   # Left Mouth corner
     [150.0, -150.0, -125.0]     # Right mouth corner
 ], dtype=np.float64)
+
+
 
 cap = cv2.VideoCapture(0)
 
@@ -38,8 +40,6 @@ while cap.isOpened():
                 x, y = int(lm.x * img_w), int(lm.y * img_h)
                 face_2d.append((x, y))
                 
-                # Draw all landmarks to see them
-                #cv2.circle(img, (x, y), 1, (0, 255, 0), -1)
 
             # Get the specific landmarks that correspond to our 3D model
             face_2d_head = np.array([
@@ -50,6 +50,13 @@ while cap.isOpened():
                 face_2d[61],     # Left mouth corner
                 face_2d[291]     # Right mouth corner
             ], dtype=np.float64)
+
+            face_2d = np.asarray(face_2d)
+
+            # Calculate where iris is within the eye horizontally
+            if (face_2d[243,0] - face_2d[130,0]) != 0:
+                lx_score = (face_2d[468,0] - face_2d[130,0]) / (face_2d[243,0] - face_2d[130,0])
+                print(f"Left gaze X: {lx_score}")  
 
             # The camera matrix
             focal_length = 1 * img_w
