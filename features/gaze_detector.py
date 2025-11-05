@@ -122,16 +122,18 @@ while cap.isOpened():
             dist_coeffs = np.zeros((4, 1), dtype=np.float64)
 
             # Solve for head pose
-            success, rotation_vec, translation_vec = cv2.solvePnP(
-                face_3d, 
-                face_2d_head, 
-                cam_matrix, 
-                dist_coeffs, 
-                flags=cv2.SOLVEPNP_ITERATIVE
-            )
+            _, l_rvec, l_tvec = cv2.solvePnP(leye_3d, face_2d_head, cam_matrix, dist_coeffs, flags=cv2.SOLVEPNP_ITERATIVE)
+            _, r_rvec, r_tvec = cv2.solvePnP(reye_3d, face_2d_head, cam_matrix, dist_coeffs, flags=cv2.SOLVEPNP_ITERATIVE)
 
 
-            # Modify rotation vector based on gaze
+
+
+            # Get rotational matrix from rotational vector
+            l_rmat, _ = cv2.Rodrigues(l_rvec)
+            r_rmat, _ = cv2.Rodrigues(r_rvec)
+
+
+            # Modify rotation vector based on gaze scores
             l_gaze_rvec = np.array(l_rvec)
             l_gaze_rvec[2][0] -= (lx_score - 0.5) * 10  # Adjust yaw
             l_gaze_rvec[0][0] += (ly_score - 0.5) * 10  # Adjust pitch
@@ -141,13 +143,50 @@ while cap.isOpened():
             r_gaze_rvec[0][0] += (ry_score-.5) * y_score_multiplier
 
 
-            # Project 3D axis to 2D
-            nose_2d = face_2d_head[0].astype(np.int32)
-            axis = np.float32([[0, 0, 0], [0, 0, 300]]).reshape(-1, 3)
-            axis_2d, _ = cv2.projectPoints(axis, rotation_vec, translation_vec, cam_matrix, dist_coeffs)
+             # --- Projection ---
 
-            # Draw the line
-            cv2.line(img, nose_2d, tuple(np.ravel(axis_2d[1]).astype(np.int32)), (0, 255, 255), 3)
+            # Get left eye corner as integer
+            l_corner = face_2d_head[2].astype(np.int32)
+
+            # Project axis of rotation for left eye
+            axis = np.float32([[-100, 0, 0], [0, 100, 0], [0, 0, 300]]).reshape(-1, 3)
+            l_axis, _ = cv2.projectPoints(axis, l_rvec, l_tvec, cam_matrix, dist_coeffs)
+            l_gaze_axis, _ = cv2.projectPoints(axis, l_gaze_rvec, l_tvec, cam_matrix, dist_coeffs)
+
+            # Draw axis of rotation for left eye
+            if draw_headpose:
+                if draw_full_axis:
+                    cv2.line(img, l_corner, tuple(np.ravel(l_axis[0]).astype(np.int32)), (200,200,0), 3)
+                    cv2.line(img, l_corner, tuple(np.ravel(l_axis[1]).astype(np.int32)), (0,200,0), 3)
+                cv2.line(img, l_corner, tuple(np.ravel(l_axis[2]).astype(np.int32)), (0,200,200), 3)
+
+            if draw_gaze:
+                if draw_full_axis:
+                    cv2.line(img, l_corner, tuple(np.ravel(l_gaze_axis[0]).astype(np.int32)), (255,0,0), 3)
+                    cv2.line(img, l_corner, tuple(np.ravel(l_gaze_axis[1]).astype(np.int32)), (0,255,0), 3)
+                cv2.line(img, l_corner, tuple(np.ravel(l_gaze_axis[2]).astype(np.int32)), (0,0,255), 3)
+
+            
+        
+            # Get left eye corner as integer
+            r_corner = face_2d_head[3].astype(np.int32)
+
+            # Get left eye corner as integer
+            r_axis, _ = cv2.projectPoints(axis, r_rvec, r_tvec, cam_matrix, dist_coeffs)
+            r_gaze_axis, _ = cv2.projectPoints(axis, r_gaze_rvec, r_tvec, cam_matrix, dist_coeffs)
+
+            # Draw axis of rotation for left eye
+            if draw_headpose:
+                if draw_full_axis:
+                    cv2.line(img, r_corner, tuple(np.ravel(r_axis[0]).astype(np.int32)), (200,200,0), 3)
+                    cv2.line(img, r_corner, tuple(np.ravel(r_axis[1]).astype(np.int32)), (0,200,0), 3)
+                cv2.line(img, r_corner, tuple(np.ravel(r_axis[2]).astype(np.int32)), (0,200,200), 3)
+
+            if draw_gaze:
+                if draw_full_axis:
+                    cv2.line(img, r_corner, tuple(np.ravel(r_gaze_axis[0]).astype(np.int32)), (255,0,0), 3)
+                    cv2.line(img, r_corner, tuple(np.ravel(r_gaze_axis[1]).astype(np.int32)), (0,255,0), 3)
+                cv2.line(img, r_corner, tuple(np.ravel(r_gaze_axis[2]).astype(np.int32)), (0,0,255), 3)
 
 
     cv2.imshow('Face Detection', img)
