@@ -308,3 +308,31 @@ class GazeDetector:
             'cam_matrix': cam_matrix,
             'dist_coeffs': dist_coeffs
         }
+
+    def draw_gaze(self, img, gaze_data, draw_full_axis=True, draw_headpose=False):
+        """
+        Draw gaze vectors on the image.
+        """
+        cam_matrix = gaze_data['cam_matrix']
+        dist_coeffs = gaze_data['dist_coeffs']
+        axis = np.float32([[-100, 0, 0], [0, 100, 0], [0, 0, 300]]).reshape(-1, 3)
+        
+        for eye in ['left', 'right']:
+            eye_data = gaze_data[eye]
+            corner = eye_data['corner']
+            
+            # Project axes
+            gaze_axis, _ = cv2.projectPoints(axis, eye_data['gaze_rvec'], 
+                                             eye_data['tvec'], cam_matrix, dist_coeffs)
+            
+            # Draw gaze vector (blue z-axis)
+            if draw_full_axis:
+                cv2.line(img, corner, tuple(np.ravel(gaze_axis[0]).astype(np.int32)), 
+                        (255, 0, 0), 3)  # X-axis red
+                cv2.line(img, corner, tuple(np.ravel(gaze_axis[1]).astype(np.int32)), 
+                        (0, 255, 0), 3)  # Y-axis green
+            cv2.line(img, corner, tuple(np.ravel(gaze_axis[2]).astype(np.int32)), 
+                    (0, 0, 255), 3)  # Z-axis blue (main gaze direction)
+            
+            
+        return img
