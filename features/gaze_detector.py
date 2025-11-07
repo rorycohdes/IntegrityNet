@@ -196,3 +196,66 @@ while cap.isOpened():
 
 cap.release()
 cv2.destroyAllWindows()
+
+
+class GazeDetector:
+    def __init__(self, threshold=.3):
+
+        self.x_score_multiplier = x_score_multiplier
+        self.y_score_multiplier = y_score_multiplier
+        self.threshold = threshold
+
+
+        self.last_lx = 0
+        self.last_ly = 0
+        self.last_rx = 0
+        self.last_ry = 0
+
+        self.leye_3d = np.array([
+            [0.0, 0.0, 0.0],            # Nose tip
+            [0.0, -330.0, -65.0],       # Chin
+            [-225.0, 170.0, -135.0],    # Left eye left corner
+            [225.0, 170.0, -135.0],     # Right eye right corner
+            [-150.0, -150.0, -125.0],   # Left Mouth corner
+            [150.0, -150.0, -125.0]     # Right mouth corner
+        ], dtype=np.float64)
+
+    
+
+    def calculate_gaze_scores(self, face_2d):
+            """
+            Calculate gaze scores for both eyes based on iris positions.
+            Returns: (lx_score, ly_score, rx_score, ry_score)
+            """
+            lx_score, ly_score = self.last_lx, self.last_ly
+            rx_score, ry_score = self.last_rx, self.last_ry
+            
+            # Calculate left x gaze score
+            if (face_2d[243, 0] - face_2d[130, 0]) != 0:
+                lx_score = (face_2d[468, 0] - face_2d[130, 0]) / (face_2d[243, 0] - face_2d[130, 0])
+                if abs(lx_score - self.last_lx) < self.threshold:
+                    lx_score = (lx_score + self.last_lx) / 2
+                self.last_lx = lx_score
+
+            # Calculate left y gaze score
+            if (face_2d[23, 1] - face_2d[27, 1]) != 0:
+                ly_score = (face_2d[468, 1] - face_2d[27, 1]) / (face_2d[23, 1] - face_2d[27, 1])
+                if abs(ly_score - self.last_ly) < self.threshold:
+                    ly_score = (ly_score + self.last_ly) / 2
+                self.last_ly = ly_score
+
+            # Calculate right x gaze score
+            if (face_2d[359, 0] - face_2d[463, 0]) != 0:
+                rx_score = (face_2d[473, 0] - face_2d[463, 0]) / (face_2d[359, 0] - face_2d[463, 0])
+                if abs(rx_score - self.last_rx) < self.threshold:
+                    rx_score = (rx_score + self.last_rx) / 2
+                self.last_rx = rx_score
+
+            # Calculate right y gaze score
+            if (face_2d[253, 1] - face_2d[257, 1]) != 0:
+                ry_score = (face_2d[473, 1] - face_2d[257, 1]) / (face_2d[253, 1] - face_2d[257, 1])
+                if abs(ry_score - self.last_ry) < self.threshold:
+                    ry_score = (ry_score + self.last_ry) / 2
+                self.last_ry = ry_score
+            
+            return lx_score, ly_score, rx_score, ry_score
