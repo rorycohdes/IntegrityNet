@@ -227,35 +227,84 @@ class GazeDetector:
             Calculate gaze scores for both eyes based on iris positions.
             Returns: (lx_score, ly_score, rx_score, ry_score)
             """
-            lx_score, ly_score = self.last_lx, self.last_ly
-            rx_score, ry_score = self.last_rx, self.last_ry
+        lx_score, ly_score = self.last_lx, self.last_ly
+        rx_score, ry_score = self.last_rx, self.last_ry
             
             # Calculate left x gaze score
-            if (face_2d[243, 0] - face_2d[130, 0]) != 0:
-                lx_score = (face_2d[468, 0] - face_2d[130, 0]) / (face_2d[243, 0] - face_2d[130, 0])
-                if abs(lx_score - self.last_lx) < self.threshold:
-                    lx_score = (lx_score + self.last_lx) / 2
-                self.last_lx = lx_score
+        if (face_2d[243, 0] - face_2d[130, 0]) != 0:
+            lx_score = (face_2d[468, 0] - face_2d[130, 0]) / (face_2d[243, 0] - face_2d[130, 0])
+            if abs(lx_score - self.last_lx) < self.threshold:
+                lx_score = (lx_score + self.last_lx) / 2
+            self.last_lx = lx_score
 
             # Calculate left y gaze score
-            if (face_2d[23, 1] - face_2d[27, 1]) != 0:
-                ly_score = (face_2d[468, 1] - face_2d[27, 1]) / (face_2d[23, 1] - face_2d[27, 1])
-                if abs(ly_score - self.last_ly) < self.threshold:
-                    ly_score = (ly_score + self.last_ly) / 2
-                self.last_ly = ly_score
+        if (face_2d[23, 1] - face_2d[27, 1]) != 0:
+            ly_score = (face_2d[468, 1] - face_2d[27, 1]) / (face_2d[23, 1] - face_2d[27, 1])
+            if abs(ly_score - self.last_ly) < self.threshold:
+                ly_score = (ly_score + self.last_ly) / 2
+            self.last_ly = ly_score
 
             # Calculate right x gaze score
-            if (face_2d[359, 0] - face_2d[463, 0]) != 0:
-                rx_score = (face_2d[473, 0] - face_2d[463, 0]) / (face_2d[359, 0] - face_2d[463, 0])
-                if abs(rx_score - self.last_rx) < self.threshold:
-                    rx_score = (rx_score + self.last_rx) / 2
-                self.last_rx = rx_score
+        if (face_2d[359, 0] - face_2d[463, 0]) != 0:
+            rx_score = (face_2d[473, 0] - face_2d[463, 0]) / (face_2d[359, 0] - face_2d[463, 0])
+            if abs(rx_score - self.last_rx) < self.threshold:
+                rx_score = (rx_score + self.last_rx) / 2
+            self.last_rx = rx_score
 
             # Calculate right y gaze score
-            if (face_2d[253, 1] - face_2d[257, 1]) != 0:
-                ry_score = (face_2d[473, 1] - face_2d[257, 1]) / (face_2d[253, 1] - face_2d[257, 1])
-                if abs(ry_score - self.last_ry) < self.threshold:
-                    ry_score = (ry_score + self.last_ry) / 2
-                self.last_ry = ry_score
+        if (face_2d[253, 1] - face_2d[257, 1]) != 0:
+            ry_score = (face_2d[473, 1] - face_2d[257, 1]) / (face_2d[253, 1] - face_2d[257, 1])
+            if abs(ry_score - self.last_ry) < self.threshold:
+                ry_score = (ry_score + self.last_ry) / 2
+            self.last_ry = ry_score
             
-            return lx_score, ly_score, rx_score, ry_score
+        return lx_score, ly_score, rx_score, ry_score
+    
+    def compute_gaze_vectors(self, face_2d, face_2d_head, img_w, img_h):
+        """
+        Compute gaze rotation vectors for both eyes.
+        Returns: Dictionary with gaze data for left and right eyes
+        """
+        gaze_scores = self.calculate_gaze_scores(face_2d)
+        lx_score, ly_score, rx_score, ry_score = gaze_scores
+        
+        # Camera matrix
+        focal_length = 1 * img_w
+        cam_matrix = np.array([[focal_length, 0, img_h / 2],
+                              [0, focal_length, img_w / 2],
+                              [0, 0, 1]])
+        dist_coeffs = np.zeros((4, 1), dtype=np.float64)
+        
+        # Solve PnP for both eyes
+        _, l_rvec, l_tvec = cv2.solvePnP(self.leye_3d, face_2d_head, cam_matrix, 
+                                         dist_coeffs, flags=cv2.SOLVEPNP_ITERATIVE)
+        _, r_rvec, r_tvec = cv2.solvePnP(self.reye_3d, face_2d_head, cam_matrix, 
+                                         dist_coeffs, flags=cv2.SOLVEPNP_ITERATIVE)
+        
+        # Adjust headpose vector with gaze score
+        l_gaze_rvec = np.array(l_rvec)
+        l_gaze_rvec[2][0] -= (lx_score - 0.5) * self.x_score_multiplier
+        l_gaze_rvec[0][0] += (ly_score - 0.5) * self.y_score_multiplier
+        
+        r_gaze_rvec = np.array(r_rvec)
+        r_gaze_rvec[2][0] -= (rx_score - 0.5) * self.x_score_multiplier
+        r_gaze_rvec[0][0] += (ry_score - 0.5) * self.y_score_multiplier
+        
+        return {
+            'left': {
+                'rvec': l_rvec,
+                'tvec': l_tvec,
+                'gaze_rvec': l_gaze_rvec,
+                'corner': face_2d_head[2].astype(np.int32),
+                'scores': (lx_score, ly_score)
+            },
+            'right': {
+                'rvec': r_rvec,
+                'tvec': r_tvec,
+                'gaze_rvec': r_gaze_rvec,
+                'corner': face_2d_head[3].astype(np.int32),
+                'scores': (rx_score, ry_score)
+            },
+            'cam_matrix': cam_matrix,
+            'dist_coeffs': dist_coeffs
+        }
