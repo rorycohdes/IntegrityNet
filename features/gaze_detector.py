@@ -202,7 +202,7 @@ if __name__ == "__main__":
 
 
 class GazeDetector:
-    def __init__(self, threshold=.3):
+    def __init__(self, x_score_multiplier=10, y_score_multiplier=10, threshold=.3):
 
         self.x_score_multiplier = x_score_multiplier
         self.y_score_multiplier = y_score_multiplier
@@ -214,7 +214,7 @@ class GazeDetector:
         self.last_rx = 0
         self.last_ry = 0
 
-        self.leye_3d = np.array([
+        self.face_3d = np.array([
             [0.0, 0.0, 0.0],            # Nose tip
             [0.0, -330.0, -65.0],       # Chin
             [-225.0, 170.0, -135.0],    # Left eye left corner
@@ -222,6 +222,16 @@ class GazeDetector:
             [-150.0, -150.0, -125.0],   # Left Mouth corner
             [150.0, -150.0, -125.0]     # Right mouth corner
         ], dtype=np.float64)
+
+        self.leye_3d = np.array(self.face_3d)
+        self.leye_3d[:,0] += 225
+        self.leye_3d[:,1] -= 175
+        self.leye_3d[:,2] += 135
+
+        self.reye_3d = np.array(self.face_3d)
+        self.reye_3d[:,0] -= 225
+        self.reye_3d[:,1] -= 175
+        self.reye_3d[:,2] += 135
 
     
 
