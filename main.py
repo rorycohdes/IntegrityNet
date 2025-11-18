@@ -2,96 +2,184 @@ import cv2
 import mediapipe as mp
 import numpy as np
 import sys
+from collections import deque
 
-from features import HeadPoseEstimator, GazeDetector
+from features.gaze_detector import (
+    compute_scale,
+    compute_head_pose_pca,
+    draw_gaze,
+    nose_indices,
+)
+
 
 def main():
     # Initialize video capture
     cap = cv2.VideoCapture(0)
-    
     if not cap.isOpened():
-        print("Error: could not open camera", file=sys.stderr)
-        return 1
-    
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-    
-    # Initialize MediaPipe Face Mesh (for gaze detection)
+        raise RuntimeError("Unable to access webcam")
+
+    frame_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1280
+    frame_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
+
+    # Initialize MediaPipe Face Mesh
     mp_face_mesh = mp.solutions.face_mesh
     face_mesh = mp_face_mesh.FaceMesh(
         static_image_mode=False,
         refine_landmarks=True,
-        max_num_faces=2,
-        min_detection_confidence=0.5
+        max_num_faces=1,
+        min_detection_confidence=0.5,
+        min_tracking_confidence=0.5
     )
-    
-    # Initialize modules
-    head_pose = HeadPoseEstimator()
-    gaze_detector = GazeDetector(x_score_multiplier=10, y_score_multiplier=10, threshold=0.3)
-    
-    # Configuration
-    draw_headpose = True
-    draw_gaze = True
-    draw_full_axis = True
-    
+
+    print("Eye Sphere Gaze Tracking (reference-style)")
+    print("Press 'c' to lock spheres, 'q' to quit")
+
+    # ========== Eye Sphere Tracking State ==========
+    # Eye sphere calibration state
+    left_sphere_locked = False
+    right_sphere_locked = False
+    left_sphere_local_offset = None
+    right_sphere_local_offset = None
+    left_calibration_nose_scale = None
+    right_calibration_nose_scale = None
+    base_radius = 20.0  # reference script uses ~20 px radius at calibration distance
+    R_ref_nose = [None]
+
+    # Gaze tracking state
+    combined_gaze_directions = deque(maxlen=10)
+    sphere_world_l = None
+    sphere_world_r = None
+    scaled_radius_l = None
+    scaled_radius_r = None
+    latest_state = {}
+
     while cap.isOpened():
-        success, img = cap.read()
+        success, frame = cap.read()
         if not success:
-            continue
-        
-        # --- HEAD POSE ESTIMATION ---
-        annotated_img, pose_info = head_pose.estimate_and_annotate(img)
-        
-        # --- GAZE DETECTION ---
-        if draw_gaze:
-            # Get facial landmarks for gaze
-            img_h, img_w = img.shape[:2]
-            
-            # Convert to RGB for mediapipe
-            rgb = cv2.cvtColor(cv2.flip(img, 1), cv2.COLOR_BGR2RGB)
-            rgb.flags.writeable = False
-            results = face_mesh.process(rgb)
-            rgb.flags.writeable = True
-            annotated_img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-            
-            if results.multi_face_landmarks:
-                for face_landmarks in results.multi_face_landmarks:
-                    # Convert landmarks to 2D array
-                    face_2d = []
-                    for idx, lm in enumerate(face_landmarks.landmark):
-                        x, y = int(lm.x * img_w), int(lm.y * img_h)
-                        face_2d.append((x, y))
-                    
-                    face_2d = np.asarray(face_2d)
-                    
-                    # Get head landmarks for gaze estimation
-                    face_2d_head = np.array([
-                        face_2d[1],      # Nose
-                        face_2d[199],    # Chin
-                        face_2d[33],     # Left eye left corner
-                        face_2d[263],    # Right eye right corner
-                        face_2d[61],     # Left mouth corner
-                        face_2d[291]     # Right mouth corner
-                    ], dtype=np.float64)
-                    
-                    # Compute and draw gaze vectors
-                    gaze_data = gaze_detector.compute_gaze_vectors(
-                        face_2d, face_2d_head, img_w, img_h
-                    )
-                    annotated_img = gaze_detector.draw_gaze(
-                        annotated_img, gaze_data, 
-                        draw_full_axis=draw_full_axis
-                    )
-        
-        # Display
-        cv2.imshow('Head Pose + Gaze Detection', annotated_img)
-        
-        if cv2.waitKey(5) & 0xFF == ord('q'):
             break
-    
+
+        frame = cv2.flip(frame, 1)
+        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        results = face_mesh.process(frame_rgb)
+        frame = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
+        frame_h, frame_w = frame.shape[:2]
+
+        if results.multi_face_landmarks:
+            face_landmarks = results.multi_face_landmarks[0].landmark
+            left_iris = face_landmarks[468]
+            right_iris = face_landmarks[473]
+
+            head_center, R_final, nose_points_3d = compute_head_pose_pca(
+                face_landmarks, nose_indices, R_ref_nose, frame_w, frame_h
+            )
+
+            current_nose_scale = compute_scale(nose_points_3d)
+            iris_3d_left = np.array([left_iris.x * frame_w, left_iris.y * frame_h, left_iris.z * frame_w], dtype=float)
+            iris_3d_right = np.array([right_iris.x * frame_w, right_iris.y * frame_h, right_iris.z * frame_w], dtype=float)
+
+            latest_state = {
+                "head_center": head_center,
+                "R_final": R_final,
+                "nose_points": nose_points_3d,
+                "iris_left": iris_3d_left,
+                "iris_right": iris_3d_right,
+            }
+
+            if left_sphere_locked and left_sphere_local_offset is not None and left_calibration_nose_scale:
+                scale_ratio_l = current_nose_scale / left_calibration_nose_scale
+                sphere_world_l = head_center + R_final @ (left_sphere_local_offset * scale_ratio_l)
+                scaled_radius_l = max(4, int(base_radius * scale_ratio_l))
+                cv2.circle(frame, (int(sphere_world_l[0]), int(sphere_world_l[1])), scaled_radius_l, (255, 255, 25), 2)
+            else:
+                scaled_radius_l = None
+                cv2.circle(frame, (int(iris_3d_left[0]), int(iris_3d_left[1])), 10, (255, 25, 25), 2)
+
+            if right_sphere_locked and right_sphere_local_offset is not None and right_calibration_nose_scale:
+                scale_ratio_r = current_nose_scale / right_calibration_nose_scale
+                sphere_world_r = head_center + R_final @ (right_sphere_local_offset * scale_ratio_r)
+                scaled_radius_r = max(4, int(base_radius * scale_ratio_r))
+                cv2.circle(frame, (int(sphere_world_r[0]), int(sphere_world_r[1])), scaled_radius_r, (25, 255, 255), 2)
+            else:
+                scaled_radius_r = None
+                cv2.circle(frame, (int(iris_3d_right[0]), int(iris_3d_right[1])), 10, (25, 255, 25), 2)
+
+            if left_sphere_locked and right_sphere_locked and sphere_world_l is not None and sphere_world_r is not None:
+                draw_gaze(frame, sphere_world_l, iris_3d_left, scaled_radius_l or base_radius, (55, 255, 0), 130)
+                draw_gaze(frame, sphere_world_r, iris_3d_right, scaled_radius_r or base_radius, (55, 255, 0), 130)
+
+                left_dir = iris_3d_left - sphere_world_l
+                right_dir = iris_3d_right - sphere_world_r
+                left_dir /= np.linalg.norm(left_dir)
+                right_dir /= np.linalg.norm(right_dir)
+
+                combined_dir = (left_dir + right_dir) / 2.0
+                combined_dir /= np.linalg.norm(combined_dir)
+                combined_gaze_directions.append(combined_dir)
+
+                avg_combined_direction = np.mean(combined_gaze_directions, axis=0)
+                avg_combined_direction /= np.linalg.norm(avg_combined_direction)
+
+                origin = (sphere_world_l + sphere_world_r) / 2.0
+                endpoint = origin + avg_combined_direction * 200
+                cv2.line(
+                    frame,
+                    (int(origin[0]), int(origin[1])),
+                    (int(endpoint[0]), int(endpoint[1])),
+                    (255, 255, 10),
+                    3,
+                )
+
+                cv2.putText(
+                    frame,
+                    f"Gaze dir: ({avg_combined_direction[0]:.2f}, {avg_combined_direction[1]:.2f}, {avg_combined_direction[2]:.2f})",
+                    (10, 60),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5,
+                    (255, 255, 255),
+                    1,
+                )
+
+            status_text = "Eye Spheres: LOCKED" if left_sphere_locked and right_sphere_locked else "Press 'c' to lock eye spheres"
+            status_color = (0, 255, 0) if left_sphere_locked and right_sphere_locked else (0, 0, 255)
+            cv2.putText(frame, status_text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, status_color, 2)
+
+        cv2.imshow("Eye Sphere Gaze Tracking", frame)
+
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord('q'):
+            break
+        elif key == ord('c') and latest_state:
+            head_center = latest_state["head_center"]
+            R_final = latest_state["R_final"]
+            nose_points_3d = latest_state["nose_points"]
+            iris_3d_left = latest_state["iris_left"]
+            iris_3d_right = latest_state["iris_right"]
+
+            current_nose_scale = compute_scale(nose_points_3d)
+            units_per_cm = current_nose_scale / 15.0 if current_nose_scale > 0 else 5.0
+
+            camera_dir_world = np.array([0, 0, 1], dtype=float)
+            camera_dir_local = R_final.T @ camera_dir_world
+
+            left_sphere_local_offset = R_final.T @ (iris_3d_left - head_center)
+            left_sphere_local_offset += (base_radius * units_per_cm) * camera_dir_local
+            left_calibration_nose_scale = current_nose_scale
+            left_sphere_locked = True
+
+            right_sphere_local_offset = R_final.T @ (iris_3d_right - head_center)
+            right_sphere_local_offset += (base_radius * units_per_cm) * camera_dir_local
+            right_calibration_nose_scale = current_nose_scale
+            right_sphere_locked = True
+
+            print("[Calibration] Both eye spheres locked!")
+            print(f"  Left sphere offset: {left_sphere_local_offset}")
+            print(f"  Right sphere offset: {right_sphere_local_offset}")
+            print(f"  Nose scale: {current_nose_scale:.3f}")
+
     cap.release()
     cv2.destroyAllWindows()
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
