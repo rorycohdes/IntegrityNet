@@ -1,6 +1,7 @@
 import cv2
 import numpy as np
 import mediapipe as mp
+from scipy.spatial.transform import Rotation as Rscipy
 
 
 class HeadPoseEstimator:
@@ -123,4 +124,151 @@ class HeadPoseEstimator:
 
         return annotated, info
 
+
+class CoordinateBoxVisualizer:
+    """
+    A class for visualizing 3D coordinate boxes and computing scales.
+    Functions adapted from Webcam3DTracker/MonitorTracking.py
+    """
+    
+    def draw_wire_frame_cube(self, frame: np.ndarray, center: np.ndarray, R: np.ndarray, size: int = 80) -> None:
+        """
+        Given a center and rotation matrix, draw a cube aligned to that orientation.
+        
+        Args:
+            frame: The image frame to draw on
+            center: 3D center point of the cube (numpy array)
+            R: Rotation matrix (3x3 numpy array)
+            size: Size of the cube (default: 80)
+        """
+        right = R[:, 0]
+        up = -R[:, 1]
+        forward = -R[:, 2]
+
+        hw, hh, hd = size * 1, size * 1, size * 1
+
+        def corner(x_sign, y_sign, z_sign):
+            return (center +
+                    x_sign * hw * right +
+                    y_sign * hh * up +
+                    z_sign * hd * forward)
+
+        # 8 corners of the cube
+        corners = [corner(x, y, z) for x in [-1, 1] for y in [1, -1] for z in [-1, 1]]
+        projected = [(int(pt[0]), int(pt[1])) for pt in corners]
+
+        # Edges connecting the corners
+        edges = [
+            (0, 1), (1, 3), (3, 2), (2, 0),
+            (4, 5), (5, 7), (7, 6), (6, 4),
+            (0, 4), (1, 5), (2, 6), (3, 7)
+        ]
+        for i, j in edges:
+            cv2.line(frame, projected[i], projected[j], (255, 128, 0), 2)
+
+    def compute_and_draw_coordinate_box(
+        self,
+        frame: np.ndarray,
+        face_landmarks,
+        indices: list,
+        ref_matrix_container: list,
+        img_w: int,
+        img_h: int,
+        color: tuple = (0, 255, 0),
+        size: int = 80
+    ) -> tuple:
+        """
+        Extract 3D positions of selected landmarks, compute orientation via PCA,
+        and draw a coordinate box with axes.
+        
+        Args:
+            frame: The image frame to draw on
+            face_landmarks: Face landmarks from MediaPipe
+            indices: List of landmark indices to use
+            ref_matrix_container: List containing reference rotation matrix (for stability)
+            img_w: Image width
+            img_h: Image height
+            color: Color for drawing landmarks (default: green)
+            size: Size of the coordinate box (default: 80)
+            
+        Returns:
+            tuple: (center, R_final, points_3d) where:
+                center: 3D center point
+                R_final: Final rotation matrix
+                points_3d: 3D points array
+        """
+        # Extract 3D positions of selected landmarks
+        points_3d = np.array([
+            [face_landmarks[i].x * img_w, face_landmarks[i].y * img_h, face_landmarks[i].z * img_w]
+            for i in indices
+        ])
+
+        # Compute the average position as the center of this substructure
+        center = np.mean(points_3d, axis=0)
+
+        # Draw the raw 2D landmark points
+        for i in indices:
+            x, y = int(face_landmarks[i].x * img_w), int(face_landmarks[i].y * img_h)
+            cv2.circle(frame, (x, y), 3, color, -1)
+
+        # PCA-based orientation: Compute eigenvectors of the covariance matrix
+        centered = points_3d - center
+        cov = np.cov(centered.T)
+        eigvals, eigvecs = np.linalg.eigh(cov)
+        eigvecs = eigvecs[:, np.argsort(-eigvals)]  # Sort by descending eigenvalue (major axes)
+
+        # Ensure the orientation matrix is right-handed
+        if np.linalg.det(eigvecs) < 0:
+            eigvecs[:, 2] *= -1
+
+        # Convert to Euler angles and re-construct rotation matrix
+        r = Rscipy.from_matrix(eigvecs)
+        roll, pitch, yaw = r.as_euler('zyx', degrees=False)
+        yaw *= 1
+        roll *= 1
+        R_final = Rscipy.from_euler('zyx', [roll, pitch, yaw]).as_matrix()
+
+        # Stabilize rotation with reference matrix to avoid flipping during eigenvector sign change
+        if ref_matrix_container[0] is None:
+            ref_matrix_container[0] = R_final.copy()
+        else:
+            R_ref = ref_matrix_container[0]
+            for i in range(3):
+                if np.dot(R_final[:, i], R_ref[:, i]) < 0:
+                    R_final[:, i] *= -1
+
+        # Draw cube and orientation axes on the image
+        self.draw_wire_frame_cube(frame, center, R_final, size)
+
+        # Draw X (green), Y (blue), Z (red) axes
+        axis_length = size * 1.2
+        axis_dirs = [R_final[:, 0], -R_final[:, 1], -R_final[:, 2]]
+        axis_colors = [(0, 255, 0), (0, 0, 255), (255, 0, 0)]
+
+        for i in range(3):
+            end_pt = center + axis_dirs[i] * axis_length
+            cv2.line(frame, (int(center[0]), int(center[1])), (int(end_pt[0]), int(end_pt[1])), axis_colors[i], 2)
+
+        return center, R_final, points_3d
+
+    def compute_scale(self, points_3d: np.ndarray) -> float:
+        """
+        Compute scale using average pairwise distance for robustness.
+        
+        Args:
+            points_3d: Array of 3D points (n x 3 numpy array)
+            
+        Returns:
+            float: Average pairwise distance, or 1.0 if invalid
+        """
+        # Use average pairwise distance for robustness
+        n = len(points_3d)
+        total = 0
+        count = 0
+        for i in range(n):
+            for j in range(i + 1, n):
+                dist = np.linalg.norm(points_3d[i] - points_3d[j])
+                total += dist
+                count += 1
+        return total / count if count > 0 else 1.0
 
