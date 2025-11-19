@@ -1,8 +1,14 @@
 import cv2
 import numpy as np
 import math
+import sys
+import os
 import mediapipe as mp
 from scipy.spatial.transform import Rotation as Rscipy
+
+# Add parent directory to path to allow importing from features
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from features.virtualMonitor import create_monitor_plane
 
 
 def _rot_x(a: float) -> np.ndarray:
@@ -140,6 +146,10 @@ def main():
         
         head_center3d = None
         landmarks3d = None
+        monitor_corners = None
+        monitor_center = None
+        monitor_normal = None
+        units_per_cm = None
         
         if results.multi_face_landmarks:
             face_landmarks = results.multi_face_landmarks[0].landmark
@@ -151,6 +161,11 @@ def main():
             
             # Build 3D landmarks in existing scale (x*w, y*h, z*w)
             landmarks3d = np.array([[p.x * w, p.y * h, p.z * w] for p in face_landmarks], dtype=float)
+            
+            # Create virtual monitor plane
+            monitor_corners, monitor_center, monitor_normal, units_per_cm = create_monitor_plane(
+                head_center3d, R_final, face_landmarks, w, h
+            )
         
         if head_center3d is not None:
             # Compute pivot point (head center serves as pivot)
@@ -188,6 +203,34 @@ def main():
                 cv2.line(sim, (x - size, y), (x + size, y), color, thickness)
                 cv2.line(sim, (x, y - size), (x, y + size), color, thickness)
             
+            def draw_poly_3d(points, color=(0, 200, 255), thickness=2):
+                """Draw a polygon from 3D points"""
+                projs = [project_point(p) for p in points]
+                if any(p is None for p in projs):
+                    return
+                p2 = [p[0] for p in projs]
+                for a, b in zip(p2, p2[1:] + [p2[0]]):
+                    cv2.line(sim, a, b, color, thickness)
+            
+            def draw_arrow_3d(P0, P1, color=(0, 200, 255), thickness=3):
+                """Draw an arrow from P0 to P1"""
+                a = project_point(P0)
+                b = project_point(P1)
+                if a is None or b is None:
+                    return
+                p0, p1 = a[0], b[0]
+                cv2.line(sim, p0, p1, color, thickness)
+                v = np.array([p1[0] - p0[0], p1[1] - p0[1]], dtype=float)
+                n = np.linalg.norm(v)
+                if n > 1e-3:
+                    v /= n
+                    l = np.array([-v[1], v[0]])
+                    ah = 10
+                    a1 = (int(p1[0] - v[0] * ah + l[0] * ah * 0.6), int(p1[1] - v[1] * ah + l[1] * ah * 0.6))
+                    a2 = (int(p1[0] - v[0] * ah - l[0] * ah * 0.6), int(p1[1] - v[1] * ah - l[1] * ah * 0.6))
+                    cv2.line(sim, p1, a1, color, thickness)
+                    cv2.line(sim, p1, a2, color, thickness)
+            
             # --- Landmarks ---
             if landmarks3d is not None:
                 for P in landmarks3d:
@@ -201,6 +244,22 @@ def main():
             if hc2d is not None:
                 cv2.putText(sim, "Head Center", (hc2d[0][0] + 12, hc2d[0][1] - 12),
                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 255), 1, cv2.LINE_AA)
+            
+            # --- Monitor plane ---
+            if monitor_corners is not None:
+                # Draw monitor rectangle
+                draw_poly_3d(monitor_corners, color=(0, 200, 255), thickness=2)
+                # Draw diagonals
+                draw_poly_3d([monitor_corners[0], monitor_corners[2]], color=(0, 150, 210), thickness=1)
+                draw_poly_3d([monitor_corners[1], monitor_corners[3]], color=(0, 150, 210), thickness=1)
+                
+                # Draw monitor center
+                if monitor_center is not None:
+                    draw_cross_3d(monitor_center, size=8, color=(0, 200, 255), thickness=2)
+                    # Draw monitor normal arrow
+                    if monitor_normal is not None and units_per_cm is not None:
+                        tip = np.asarray(monitor_center) + np.asarray(monitor_normal) * (20.0 * units_per_cm)
+                        draw_arrow_3d(monitor_center, tip, color=(0, 220, 255), thickness=2)
         
         # Display both windows
         cv2.imshow("Camera Feed", frame)
