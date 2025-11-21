@@ -1,14 +1,14 @@
 import numpy as np 
+import cv2
 
 
-def create_monitor_plane():
-       """
+def create_monitor_plane(head_center, rotation_matrix, face_landmarks, img_w, img_h):
+    """
     Creates a virtual monitor plane in 3D world space.
     Returns corners, center, normal, and scale factor.
     """
     # Estimate scale from chin to forehead distance
-
-      try:
+    try:
         lm_chin = face_landmarks[152]
         lm_fore = face_landmarks[10]
         chin_w = np.array([lm_chin.x * img_w, lm_chin.y * img_h, lm_chin.z * img_w], dtype=float)

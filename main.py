@@ -2,14 +2,16 @@ import cv2
 import mediapipe as mp
 import numpy as np
 import sys
+import math
 from collections import deque
 
 from features.gaze_detector import (
-    compute_scale,
-    compute_head_pose_pca,
     draw_gaze,
     nose_indices,
 )
+from features.head_pose import HeadPoseEstimator
+from features.virtualMonitor import create_monitor_plane
+from utils.simulation_view import render_simulation_view_orbit
 
 
 def main():
@@ -34,6 +36,25 @@ def main():
     print("Eye Sphere Gaze Tracking (reference-style)")
     print("Press 'c' to lock spheres, 'q' to quit")
 
+    # Initialize HeadPoseEstimator for coordinate box visualization
+    head_pose_estimator = HeadPoseEstimator()
+
+    # ========== Orbit camera state for the simulation view ==========
+    orbit_yaw = math.radians(-151.0)  # radians, left/right
+    orbit_pitch = 0.0  # radians, up/down
+    orbit_radius = 1500.0  # distance from head center
+    orbit_fov_deg = 50.0  # horizontal FOV for projection
+
+    # ========== Simulation view world freeze (pivot fixed after center calibration) ==========
+    sim_world_frozen = False
+    orbit_pivot_frozen = None  # world-space point the simulation camera orbits (monitor center at calib)
+
+    # ========== 3D monitor plane state (world space) ==========
+    monitor_corners = None  # list of 4 world points (p0..p3)
+    monitor_center_w = None  # world center of the plane
+    monitor_normal_w = None  # world normal
+    units_per_cm = None  # world units per centimeter (computed at calibration)
+
     # ========== Eye Sphere Tracking State ==========
     # Eye sphere calibration state
     left_sphere_locked = False
@@ -52,6 +73,8 @@ def main():
     scaled_radius_l = None
     scaled_radius_r = None
     latest_state = {}
+    avg_combined_direction = None
+    landmarks3d = None
 
     while cap.isOpened():
         success, frame = cap.read()
@@ -69,11 +92,11 @@ def main():
             left_iris = face_landmarks[468]
             right_iris = face_landmarks[473]
 
-            head_center, R_final, nose_points_3d = compute_head_pose_pca(
-                face_landmarks, nose_indices, R_ref_nose, frame_w, frame_h
+            head_center, R_final, nose_points_3d = head_pose_estimator.compute_and_draw_coordinate_box(
+                frame, face_landmarks, nose_indices, R_ref_nose, frame_w, frame_h
             )
 
-            current_nose_scale = compute_scale(nose_points_3d)
+            current_nose_scale = head_pose_estimator.compute_scale(nose_points_3d)
             iris_3d_left = np.array([left_iris.x * frame_w, left_iris.y * frame_h, left_iris.z * frame_w], dtype=float)
             iris_3d_right = np.array([right_iris.x * frame_w, right_iris.y * frame_h, right_iris.z * frame_w], dtype=float)
 
@@ -138,10 +161,47 @@ def main():
                     (255, 255, 255),
                     1,
                 )
+            else:
+                avg_combined_direction = None
+
+            # Build 3D landmarks array for simulation view
+            landmarks3d = np.array([[lm.x * frame_w, lm.y * frame_h, lm.z * frame_w] for lm in face_landmarks], dtype=float)
 
             status_text = "Eye Spheres: LOCKED" if left_sphere_locked and right_sphere_locked else "Press 'c' to lock eye spheres"
             status_color = (0, 255, 0) if left_sphere_locked and right_sphere_locked else (0, 0, 255)
             cv2.putText(frame, status_text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, status_color, 2)
+        else:
+            # No face detected - reset some variables
+            landmarks3d = None
+            avg_combined_direction = None
+
+        # Render simulation view (always called, even if no face detected)
+        sim_view = render_simulation_view_orbit(
+            frame_h, frame_w,
+            orbit_yaw=orbit_yaw,
+            orbit_pitch=orbit_pitch,
+            orbit_radius=orbit_radius,
+            orbit_fov_deg=orbit_fov_deg,
+            sim_world_frozen=sim_world_frozen,
+            orbit_pivot_frozen=orbit_pivot_frozen,
+            units_per_cm=units_per_cm or 1.0,
+            head_center3d=latest_state.get("head_center") if latest_state else None,
+            sphere_world_l=sphere_world_l if left_sphere_locked and sphere_world_l is not None else None,
+            scaled_radius_l=scaled_radius_l if left_sphere_locked and scaled_radius_l is not None else None,
+            sphere_world_r=sphere_world_r if right_sphere_locked and sphere_world_r is not None else None,
+            scaled_radius_r=scaled_radius_r if right_sphere_locked and scaled_radius_r is not None else None,
+            iris3d_l=latest_state.get("iris_left") if latest_state else None,
+            iris3d_r=latest_state.get("iris_right") if latest_state else None,
+            left_locked=left_sphere_locked,
+            right_locked=right_sphere_locked,
+            landmarks3d=landmarks3d,
+            combined_dir=avg_combined_direction if avg_combined_direction is not None else None,
+            gaze_len=430.0,
+            monitor_corners=monitor_corners,
+            monitor_center=monitor_center_w,
+            monitor_normal=monitor_normal_w,
+        )
+        cv2.imshow("Head/Eye Simulation", sim_view)
 
         cv2.imshow("Eye Sphere Gaze Tracking", frame)
 
@@ -155,7 +215,7 @@ def main():
             iris_3d_left = latest_state["iris_left"]
             iris_3d_right = latest_state["iris_right"]
 
-            current_nose_scale = compute_scale(nose_points_3d)
+            current_nose_scale = head_pose_estimator.compute_scale(nose_points_3d)
             units_per_cm = current_nose_scale / 15.0 if current_nose_scale > 0 else 5.0
 
             camera_dir_world = np.array([0, 0, 1], dtype=float)
@@ -171,10 +231,21 @@ def main():
             right_calibration_nose_scale = current_nose_scale
             right_sphere_locked = True
 
+            # Create 3D monitor plane at calibration
+            monitor_corners, monitor_center_w, monitor_normal_w, units_per_cm = create_monitor_plane(
+                head_center, R_final, face_landmarks, frame_w, frame_h
+            )
+
+            # Freeze the simulation world's orbit pivot at the calibrated monitor center
+            sim_world_frozen = True
+            orbit_pivot_frozen = monitor_center_w.copy() if monitor_center_w is not None else None
+            print("[Simulation View] World pivot frozen at monitor center.")
+
             print("[Calibration] Both eye spheres locked!")
             print(f"  Left sphere offset: {left_sphere_local_offset}")
             print(f"  Right sphere offset: {right_sphere_local_offset}")
             print(f"  Nose scale: {current_nose_scale:.3f}")
+            print(f"  Monitor: units_per_cm={units_per_cm:.3f}, center={monitor_center_w}, normal={monitor_normal_w}")
 
     cap.release()
     cv2.destroyAllWindows()
