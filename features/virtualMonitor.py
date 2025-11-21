@@ -2,7 +2,8 @@ import numpy as np
 import cv2
 
 
-def create_monitor_plane(head_center, rotation_matrix, face_landmarks, img_w, img_h):
+def create_monitor_plane(head_center, rotation_matrix, face_landmarks, img_w, img_h, 
+                         forward_hint=None, gaze_origin=None, gaze_dir=None):
     """
     Creates a virtual monitor plane in 3D world space.
     Returns corners, center, normal, and scale factor.
@@ -29,10 +30,31 @@ def create_monitor_plane(head_center, rotation_matrix, face_landmarks, img_w, im
 
     # Head forward direction (negative Z-axis of rotation matrix)
     head_forward = -rotation_matrix[:, 2]
-    head_forward = head_forward / np.linalg.norm(head_forward)
     
-    # Calculate monitor center position
-    center_w = head_center + head_forward * (distance_cm * units_per_cm)
+    if forward_hint is not None:
+        head_forward = forward_hint / np.linalg.norm(forward_hint)
+    else:
+        head_forward = head_forward / np.linalg.norm(head_forward)
+    
+    # --- NEW: use gaze ray intersection ---
+    if gaze_origin is not None and gaze_dir is not None:
+        gaze_dir = gaze_dir / np.linalg.norm(gaze_dir)
+
+        # Place the monitor so its center is exactly at some point on the gaze ray
+        # For simplicity: choose intersection at 50 cm from head_center along head_forward
+        plane_point = head_center + head_forward * (distance_cm * units_per_cm)
+        plane_normal = head_forward
+
+        denom = np.dot(plane_normal, gaze_dir)
+        if abs(denom) > 1e-6:
+            t = np.dot(plane_normal, plane_point - gaze_origin) / denom
+            center_w = gaze_origin + t * gaze_dir
+        else:
+            # fallback: use fixed distance
+            center_w = head_center + head_forward * (distance_cm * units_per_cm)
+    else:
+        # fallback: original placement
+        center_w = head_center + head_forward * (distance_cm * units_per_cm)
 
     # Calculate right and up vectors for monitor (rectangular plane) orientation in 3d space
     world_up = np.array([0, -1, 0], dtype=float)

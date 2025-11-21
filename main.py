@@ -231,9 +231,32 @@ def main():
             right_calibration_nose_scale = current_nose_scale
             right_sphere_locked = True
 
+            # === Create 3D monitor plane at calibration ===
+            # Compute instantaneous sphere positions at calibration distance (scale=1)
+            sphere_world_l_calib = head_center + R_final @ left_sphere_local_offset
+            sphere_world_r_calib = head_center + R_final @ right_sphere_local_offset
+
+            # Estimate a forward gaze direction from the two eyes
+            left_dir  = iris_3d_left  - sphere_world_l_calib
+            right_dir = iris_3d_right - sphere_world_r_calib
+            # Normalize (guard zero)
+            if np.linalg.norm(left_dir)  > 1e-9: left_dir  /= np.linalg.norm(left_dir)
+            if np.linalg.norm(right_dir) > 1e-9: right_dir /= np.linalg.norm(right_dir)
+            forward_hint = (left_dir + right_dir) * 0.5
+            if np.linalg.norm(forward_hint) > 1e-9:
+                forward_hint /= np.linalg.norm(forward_hint)
+            else:
+                forward_hint = None  # fallback to head frame
+
+            gaze_origin = (sphere_world_l_calib + sphere_world_r_calib) / 2
+            gaze_dir = forward_hint  # already normalized
+
             # Create 3D monitor plane at calibration
             monitor_corners, monitor_center_w, monitor_normal_w, units_per_cm = create_monitor_plane(
-                head_center, R_final, face_landmarks, frame_w, frame_h
+                head_center, R_final, face_landmarks, frame_w, frame_h,
+                forward_hint=forward_hint,
+                gaze_origin=gaze_origin,
+                gaze_dir=gaze_dir
             )
 
             # Freeze the simulation world's orbit pivot at the calibrated monitor center
