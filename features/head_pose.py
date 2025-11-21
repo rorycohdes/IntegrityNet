@@ -4,7 +4,7 @@ import mediapipe as mp
 from scipy.spatial.transform import Rotation as Rscipy
 
 
-class HeadPoseEstimator:
+class HeadPoseEstimator_legacy:
     def __init__(self,
                  min_detection_confidence: float = 0.5,
                  min_tracking_confidence: float = 0.5) -> None:
@@ -125,7 +125,7 @@ class HeadPoseEstimator:
         return annotated, info
 
 
-class CoordinateBoxVisualizer:
+class HeadPoseEstimator:
     """
     A class for visualizing 3D coordinate boxes and computing scales.
     Functions adapted from Webcam3DTracker/MonitorTracking.py
