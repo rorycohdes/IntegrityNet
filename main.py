@@ -3,6 +3,9 @@ import mediapipe as mp
 import numpy as np
 import sys
 import math
+import csv
+import time
+from scipy.spatial.transform import Rotation as Rscipy
 from collections import deque
 
 from features.gaze_detector import (
@@ -38,6 +41,20 @@ def main():
 
     # Initialize HeadPoseEstimator for coordinate box visualization
     head_pose_estimator = HeadPoseEstimator()
+
+    # Initialize CSV logging
+    log_file = open('gaze_log.csv', 'w', newline='')
+    csv_writer = csv.writer(log_file)
+    csv_writer.writerow([
+        'timestamp', 
+        'head_x', 'head_y', 'head_z', 
+        'head_yaw', 'head_pitch', 'head_roll',
+        'gaze_dir_x', 'gaze_dir_y', 'gaze_dir_z',
+        'l_eye_x', 'l_eye_y', 'l_eye_z',
+        'r_eye_x', 'r_eye_y', 'r_eye_z',
+        'l_iris_x', 'l_iris_y', 'l_iris_z',
+        'r_iris_x', 'r_iris_y', 'r_iris_z'
+    ])
 
     # ========== Orbit camera state for the simulation view ==========
     orbit_yaw = math.radians(-151.0)  # radians, left/right
@@ -170,6 +187,45 @@ def main():
             status_text = "Eye Spheres: LOCKED" if left_sphere_locked and right_sphere_locked else "Press 'c' to lock eye spheres"
             status_color = (0, 255, 0) if left_sphere_locked and right_sphere_locked else (0, 0, 255)
             cv2.putText(frame, status_text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, status_color, 2)
+
+            # --- Logging ---
+            try:
+                # Convert rotation matrix to Euler angles (degrees)
+                r_obj = Rscipy.from_matrix(R_final)
+                yaw, pitch, roll = r_obj.as_euler('yxz', degrees=True)
+                
+                row = [
+                    time.time(),
+                    head_center[0], head_center[1], head_center[2],
+                    yaw, pitch, roll
+                ]
+                
+                # Gaze direction
+                if avg_combined_direction is not None:
+                    row.extend([avg_combined_direction[0], avg_combined_direction[1], avg_combined_direction[2]])
+                else:
+                    row.extend(['', '', ''])
+                    
+                # Eye centers (spheres)
+                if sphere_world_l is not None:
+                     row.extend([sphere_world_l[0], sphere_world_l[1], sphere_world_l[2]])
+                else:
+                     row.extend(['', '', ''])
+                     
+                if sphere_world_r is not None:
+                     row.extend([sphere_world_r[0], sphere_world_r[1], sphere_world_r[2]])
+                else:
+                     row.extend(['', '', ''])
+                     
+                # Iris centers
+                row.extend([iris_3d_left[0], iris_3d_left[1], iris_3d_left[2]])
+                row.extend([iris_3d_right[0], iris_3d_right[1], iris_3d_right[2]])
+                
+                csv_writer.writerow(row)
+            except Exception as e:
+                # In case of any shape mismatch or transient error, print but don't crash
+                print(f"Logging error: {e}")
+            # ----------------
         else:
             # No face detected - reset some variables
             landmarks3d = None
@@ -270,6 +326,7 @@ def main():
             print(f"  Nose scale: {current_nose_scale:.3f}")
             print(f"  Monitor: units_per_cm={units_per_cm:.3f}, center={monitor_center_w}, normal={monitor_normal_w}")
 
+    log_file.close()
     cap.release()
     cv2.destroyAllWindows()
     return 0
