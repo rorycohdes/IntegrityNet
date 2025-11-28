@@ -202,7 +202,7 @@ if __name__ == "__main__":
             }
 
             if left_sphere_locked and left_sphere_local_offset is not None and left_calibration_nose_scale:
-                scale_ratio_l = current_nose_scale / left_calibration_nose_scale
+                scale_ratio_l = current_nose_scale / left_qcalibration_nose_scale
                 sphere_world_l = head_center + R_final @ (left_sphere_local_offset * scale_ratio_l)
                 scaled_radius_l = max(4, int(base_radius * scale_ratio_l))
                 cv2.circle(frame, (int(sphere_world_l[0]), int(sphere_world_l[1])), scaled_radius_l, (255, 255, 25), 2)
