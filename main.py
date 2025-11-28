@@ -14,6 +14,8 @@ from features.gaze_detector import (
 )
 from features.head_pose import HeadPoseEstimator
 from features.virtualMonitor import create_monitor_plane
+from features.face_recognizer import FaceRecognizer, MultiFaceTracker
+from features.phone_detector import AsyncPhoneDetector
 from utils.simulation_view import render_simulation_view_orbit
 
 
@@ -36,13 +38,51 @@ def main():
         min_tracking_confidence=0.5
     )
 
+    # ========== Initialize Face Recognition ==========
+    # Uses DeepFace for driver verification + multi-face detection
+    try:
+        face_recognizer = FaceRecognizer(
+            reference_image_path='reference_image.jpg',
+            check_interval=30  # Check every 30 frames
+        )
+        use_face_recognition = True
+        print("[FaceRecognizer] Initialized with reference image")
+    except Exception as e:
+        print(f"[FaceRecognizer] Could not initialize: {e}")
+        print("[FaceRecognizer] Using MultiFaceTracker instead (no verification)")
+        face_recognizer = MultiFaceTracker(max_faces=5)
+        use_face_recognition = False
+
+    # ========== Initialize Phone Detection ==========
+    # Uses YOLO for phone detection (async for performance)
+    try:
+        phone_detector = AsyncPhoneDetector(
+            model_path='yolov8n.pt',
+            confidence_threshold=0.5,
+            check_interval=5  # Check every 5 frames
+        )
+        use_phone_detection = phone_detector.detector._model_loaded
+        if use_phone_detection:
+            print("[PhoneDetector] YOLO model loaded successfully")
+        else:
+            print("[PhoneDetector] YOLO model failed to load - phone detection disabled")
+    except Exception as e:
+        print(f"[PhoneDetector] Could not initialize: {e}")
+        phone_detector = None
+        use_phone_detection = False
+
+    print("\n" + "=" * 50)
     print("Eye Sphere Gaze Tracking (reference-style)")
-    print("Press 'c' to lock spheres, 'q' to quit")
+    print("=" * 50)
+    print("Controls:")
+    print("  'c' - Calibrate eye spheres & virtual monitor")
+    print("  'q' - Quit")
+    print("=" * 50 + "\n")
 
     # Initialize HeadPoseEstimator for coordinate box visualization
     head_pose_estimator = HeadPoseEstimator()
 
-    # Initialize CSV logging
+    # Initialize CSV logging with extended columns
     log_file = open('gaze_log.csv', 'w', newline='')
     csv_writer = csv.writer(log_file)
     csv_writer.writerow([
@@ -53,7 +93,9 @@ def main():
         'l_eye_x', 'l_eye_y', 'l_eye_z',
         'r_eye_x', 'r_eye_y', 'r_eye_z',
         'l_iris_x', 'l_iris_y', 'l_iris_z',
-        'r_iris_x', 'r_iris_y', 'r_iris_z'
+        'r_iris_x', 'r_iris_y', 'r_iris_z',
+        # New columns for face/phone detection
+        'face_count', 'driver_verified', 'phone_detected'
     ])
 
     # ========== Orbit camera state for the simulation view ==========
@@ -93,6 +135,11 @@ def main():
     avg_combined_direction = None
     landmarks3d = None
 
+    # Detection state for logging
+    current_face_count = 0
+    driver_verified = False
+    phone_detected = False
+
     while cap.isOpened():
         success, frame = cap.read()
         if not success:
@@ -103,6 +150,23 @@ def main():
         results = face_mesh.process(frame_rgb)
         frame = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
         frame_h, frame_w = frame.shape[:2]
+
+        # ========== Face Recognition / Multi-face Detection ==========
+        if use_face_recognition:
+            face_result = face_recognizer.process_frame(frame)
+            current_face_count = face_result.get('face_count', 0)
+            driver_verified = face_result.get('face_match', False)
+        else:
+            face_result = face_recognizer.process_frame(frame)
+            current_face_count = face_result.get('face_count', 0)
+            driver_verified = False
+
+        # ========== Phone Detection ==========
+        if use_phone_detection and phone_detector is not None:
+            phone_result = phone_detector.process_frame(frame)
+            phone_detected = phone_result.get('phone_detected', False)
+        else:
+            phone_detected = False
 
         if results.multi_face_landmarks:
             face_landmarks = results.multi_face_landmarks[0].landmark
@@ -172,7 +236,7 @@ def main():
                 cv2.putText(
                     frame,
                     f"Gaze dir: ({avg_combined_direction[0]:.2f}, {avg_combined_direction[1]:.2f}, {avg_combined_direction[2]:.2f})",
-                    (10, 60),
+                    (10, 90),
                     cv2.FONT_HERSHEY_SIMPLEX,
                     0.5,
                     (255, 255, 255),
@@ -221,6 +285,9 @@ def main():
                 row.extend([iris_3d_left[0], iris_3d_left[1], iris_3d_left[2]])
                 row.extend([iris_3d_right[0], iris_3d_right[1], iris_3d_right[2]])
                 
+                # Face/Phone detection
+                row.extend([current_face_count, 1 if driver_verified else 0, 1 if phone_detected else 0])
+                
                 csv_writer.writerow(row)
             except Exception as e:
                 # In case of any shape mismatch or transient error, print but don't crash
@@ -230,6 +297,33 @@ def main():
             # No face detected - reset some variables
             landmarks3d = None
             avg_combined_direction = None
+
+        # ========== Draw Face Recognition Results ==========
+        if use_face_recognition:
+            frame = face_recognizer.draw_result(frame, draw_all_faces=True)
+        else:
+            frame = face_recognizer.draw_faces(frame)
+
+        # ========== Draw Phone Detection Results ==========
+        if use_phone_detection and phone_detector is not None:
+            frame = phone_detector.draw_result(frame)
+
+        # ========== Draw Detection Status Panel ==========
+        # Status panel background
+        panel_y = 60
+        cv2.rectangle(frame, (5, panel_y), (220, panel_y + 25), (0, 0, 0), -1)
+        cv2.rectangle(frame, (5, panel_y), (220, panel_y + 25), (100, 100, 100), 1)
+        
+        # Face count indicator
+        face_color = (0, 255, 0) if current_face_count == 1 else (0, 165, 255) if current_face_count > 1 else (0, 0, 255)
+        cv2.putText(frame, f"Faces: {current_face_count}", (10, panel_y + 18),
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.5, face_color, 1)
+        
+        # Phone indicator
+        phone_color = (0, 0, 255) if phone_detected else (0, 255, 0)
+        phone_text = "PHONE!" if phone_detected else "No Phone"
+        cv2.putText(frame, phone_text, (100, panel_y + 18),
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.5, phone_color, 1)
 
         # Render simulation view (always called, even if no face detected)
         sim_view = render_simulation_view_orbit(
