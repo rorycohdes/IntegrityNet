@@ -39,7 +39,7 @@ def main():
     )
 
     # ========== Initialize Face Recognition ==========
-    # Uses DeepFace for driver verification + multi-face detection
+    # Uses DeepFace for user verification + multi-face detection
     try:
         face_recognizer = FaceRecognizer(
             reference_image_path='reference_image.jpg',
@@ -95,7 +95,7 @@ def main():
         'l_iris_x', 'l_iris_y', 'l_iris_z',
         'r_iris_x', 'r_iris_y', 'r_iris_z',
         # New columns for face/phone detection
-        'face_count', 'driver_verified', 'phone_detected'
+        'face_count', 'user_verified', 'phone_detected'
     ])
 
     # ========== Orbit camera state for the simulation view ==========
@@ -137,7 +137,7 @@ def main():
 
     # Detection state for logging
     current_face_count = 0
-    driver_verified = False
+    user_verified = False
     phone_detected = False
 
     while cap.isOpened():
@@ -155,11 +155,11 @@ def main():
         if use_face_recognition:
             face_result = face_recognizer.process_frame(frame)
             current_face_count = face_result.get('face_count', 0)
-            driver_verified = face_result.get('face_match', False)
+            user_verified = face_result.get('face_match', False)
         else:
             face_result = face_recognizer.process_frame(frame)
             current_face_count = face_result.get('face_count', 0)
-            driver_verified = False
+            user_verified = False
 
         # ========== Phone Detection ==========
         if use_phone_detection and phone_detector is not None:
@@ -286,7 +286,7 @@ def main():
                 row.extend([iris_3d_right[0], iris_3d_right[1], iris_3d_right[2]])
                 
                 # Face/Phone detection
-                row.extend([current_face_count, 1 if driver_verified else 0, 1 if phone_detected else 0])
+                row.extend([current_face_count, 1 if user_verified else 0, 1 if phone_detected else 0])
                 
                 csv_writer.writerow(row)
             except Exception as e:
