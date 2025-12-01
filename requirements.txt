@@ -3,3 +3,5 @@ opencv-python
 deepface
 mediapipe
 tf-keras
+ultralytics>=8.0.0
+scipy
