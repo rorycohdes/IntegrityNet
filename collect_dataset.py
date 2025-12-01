@@ -169,6 +169,15 @@ class LSTMDatasetCollector:
         # Gaze smoothing
         self.combined_gaze_directions = deque(maxlen=10)
         
+        # Gaze visualization state (updated each frame for drawing)
+        self.viz_sphere_left = None
+        self.viz_sphere_right = None
+        self.viz_iris_left = None
+        self.viz_iris_right = None
+        self.viz_combined_gaze = None
+        self.viz_gaze_origin = None
+        self.viz_on_monitor = False
+        
         print("\n" + "=" * 60)
         print("LSTM Dataset Collector")
         print("=" * 60)
@@ -305,6 +314,12 @@ class LSTMDatasetCollector:
         if sphere_world_l is None or sphere_world_r is None:
             return
         
+        # Store for visualization
+        self.viz_sphere_left = sphere_world_l.copy()
+        self.viz_sphere_right = sphere_world_r.copy()
+        self.viz_iris_left = iris_3d_left.copy()
+        self.viz_iris_right = iris_3d_right.copy()
+        
         # Calculate gaze direction
         left_dir = iris_3d_left - sphere_world_l
         right_dir = iris_3d_right - sphere_world_r
@@ -328,11 +343,18 @@ class LSTMDatasetCollector:
         # Gaze origin (midpoint between eyes)
         gaze_origin = (sphere_world_l + sphere_world_r) / 2.0
         
+        # Store for visualization
+        self.viz_combined_gaze = avg_gaze.copy()
+        self.viz_gaze_origin = gaze_origin.copy()
+        
         # Check intersection with virtual monitor
         is_on, intersection, a, b = check_gaze_on_monitor(
             gaze_origin, avg_gaze,
             self.monitor_corners, self.monitor_center, self.monitor_normal
         )
+        
+        # Store on-monitor state for visualization
+        self.viz_on_monitor = is_on if is_on is not None else False
         
         if a is not None and b is not None:
             features['gaze_on_monitor'] = 1 if is_on else 0
@@ -565,6 +587,70 @@ class LSTMDatasetCollector:
         
         return frame
     
+    def draw_gaze_vectors(self, frame):
+        """
+        Draw gaze visualization using the EXACT same draw_gaze function 
+        from gaze_detector.py - no custom implementations.
+        """
+        if not self.is_calibrated:
+            return frame
+        
+        # Check if we have valid visualization data
+        if self.viz_sphere_left is None or self.viz_sphere_right is None:
+            return frame
+        if self.viz_iris_left is None or self.viz_iris_right is None:
+            return frame
+        
+        h, w = frame.shape[:2]
+        
+        # ========== Draw Eye Spheres (same as main.py) ==========
+        scaled_radius = 12  # Default radius for visualization
+        
+        # Left eye sphere
+        cv2.circle(frame, 
+                   (int(self.viz_sphere_left[0]), int(self.viz_sphere_left[1])), 
+                   scaled_radius, (255, 255, 25), 2)
+        
+        # Right eye sphere
+        cv2.circle(frame, 
+                   (int(self.viz_sphere_right[0]), int(self.viz_sphere_right[1])), 
+                   scaled_radius, (25, 255, 255), 2)
+        
+        # ========== Draw Per-Eye Gaze Rays using draw_gaze from gaze_detector.py ==========
+        # This is the EXACT same function used in main.py
+        draw_gaze(frame, self.viz_sphere_left, self.viz_iris_left, 
+                  scaled_radius, (55, 255, 0), 130)
+        draw_gaze(frame, self.viz_sphere_right, self.viz_iris_right, 
+                  scaled_radius, (55, 255, 0), 130)
+        
+        # ========== Draw Combined Gaze Vector (same as main.py) ==========
+        if self.viz_combined_gaze is not None and self.viz_gaze_origin is not None:
+            combined_length = 200
+            combined_end = self.viz_gaze_origin + self.viz_combined_gaze * combined_length
+            
+            # Yellow line for combined gaze (same as main.py)
+            cv2.line(frame,
+                     (int(self.viz_gaze_origin[0]), int(self.viz_gaze_origin[1])),
+                     (int(combined_end[0]), int(combined_end[1])),
+                     (255, 255, 10), 3)
+        
+        # ========== Draw Gaze Status ==========
+        status_y = h - 60
+        if self.viz_on_monitor:
+            cv2.putText(frame, "GAZE: ON MONITOR", (10, status_y),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        else:
+            cv2.putText(frame, "GAZE: OFF MONITOR", (10, status_y),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+        
+        # ========== Draw Gaze Direction Values ==========
+        if self.viz_combined_gaze is not None:
+            gaze_text = f"Gaze dir: ({self.viz_combined_gaze[0]:.2f}, {self.viz_combined_gaze[1]:.2f}, {self.viz_combined_gaze[2]:.2f})"
+            cv2.putText(frame, gaze_text, (10, status_y + 25),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        
+        return frame
+    
     def run(self):
         """Main collection loop."""
         cap = cv2.VideoCapture(0)
@@ -615,6 +701,9 @@ class LSTMDatasetCollector:
                 self.label_counts[self.current_label] += 1
             
             self.frame_id += 1
+            
+            # Draw gaze vectors (before UI so UI draws on top)
+            frame = self.draw_gaze_vectors(frame)
             
             # Draw UI
             frame = self.draw_ui(frame)
