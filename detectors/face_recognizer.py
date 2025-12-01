@@ -261,7 +261,7 @@ class FaceRecognizer:
                 # Label
                 label = f"Face {i+1}"
                 if i == 0 and face_match:
-                    label = "DRIVER"
+                    label = "USER"
                 cv2.putText(img, label, (x, y - 10), cv2.FONT_HERSHEY_SIMPLEX,
                            0.5, color, 1)
         
@@ -280,7 +280,7 @@ class FaceRecognizer:
         
         # Match status (bottom left)
         if face_match:
-            cv2.putText(img, 'Driver Verified', (20, h - 30), cv2.FONT_HERSHEY_SIMPLEX,
+            cv2.putText(img, 'User Verified', (20, h - 30), cv2.FONT_HERSHEY_SIMPLEX,
                        0.8, (0, 255, 0), 2)
         elif face_count > 0:
             cv2.putText(img, 'Unknown Face', (20, h - 30), cv2.FONT_HERSHEY_SIMPLEX,

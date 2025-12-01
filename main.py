@@ -8,14 +8,14 @@ import time
 from scipy.spatial.transform import Rotation as Rscipy
 from collections import deque
 
-from features.gaze_detector import (
+from detectors.gaze_detector import (
     draw_gaze,
     nose_indices,
 )
-from features.head_pose import HeadPoseEstimator
-from features.virtualMonitor import create_monitor_plane
-from features.face_recognizer import FaceRecognizer, MultiFaceTracker
-from features.phone_detector import AsyncPhoneDetector
+from detectors.head_pose import HeadPoseEstimator
+from detectors.virtualMonitor import create_monitor_plane
+from detectors.face_recognizer import FaceRecognizer, MultiFaceTracker
+from detectors.phone_detector import AsyncPhoneDetector
 from utils.simulation_view import render_simulation_view_orbit
 
 

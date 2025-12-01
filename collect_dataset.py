@@ -30,11 +30,11 @@ from datetime import datetime
 from collections import deque
 from scipy.spatial.transform import Rotation as Rscipy
 
-from features.gaze_detector import nose_indices, draw_gaze
-from features.head_pose import HeadPoseEstimator
-from features.virtualMonitor import create_monitor_plane, check_gaze_on_monitor
-from features.face_recognizer import MultiFaceTracker
-from features.phone_detector import AsyncPhoneDetector
+from detectors.gaze_detector import nose_indices, draw_gaze
+from detectors.head_pose import HeadPoseEstimator
+from detectors.virtualMonitor import create_monitor_plane, check_gaze_on_monitor
+from detectors.face_recognizer import MultiFaceTracker
+from detectors.phone_detector import AsyncPhoneDetector
 
 
 class LSTMDatasetCollector:
