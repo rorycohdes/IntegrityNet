@@ -52,18 +52,10 @@ class LSTMDatasetCollector:
     - High reconstruction error = anomaly (distraction)
     """
     
-    # Label definitions for supervised data collection
+    # Label definitions - simplified binary classification
     LABELS = {
-        0: "normal_attentive",      # Looking at road/screen
-        1: "distracted_left",       # Looking left (mirror, window)
-        2: "distracted_right",      # Looking right
-        3: "distracted_down",       # Looking down (phone, controls)
-        4: "distracted_up",         # Looking up (rearview, ceiling)
-        5: "phone_interaction",     # Using phone
-        6: "drowsy_eyes_closing",   # Eyes closing, drowsy
-        7: "talking_passenger",     # Talking to passenger
-        8: "reaching",              # Reaching for something
-        9: "other_distraction"      # Other distraction
+        0: "normal",    # Looking at screen, attentive behavior
+        1: "cheating"   # Looking away, suspicious behavior
     }
     
     # Feature columns - 22 features total
@@ -115,7 +107,7 @@ class LSTMDatasetCollector:
         self.frame_id = 0
         
         # Statistics
-        self.label_counts = {i: 0 for i in range(10)}
+        self.label_counts = {0: 0, 1: 0}  # Only 2 labels: normal, cheating
         self.session_start_time = None
         
         # Timer and sequence tracking
@@ -463,7 +455,7 @@ class LSTMDatasetCollector:
         # Reset
         saved_data = self.session_data.copy()
         self.session_data = []
-        self.label_counts = {i: 0 for i in range(10)}
+        self.label_counts = {0: 0, 1: 0}
         self.session_start_time = None
         self.sequence_count = 0
         self.show_sequence_alert = False
@@ -562,15 +554,16 @@ class LSTMDatasetCollector:
         
         # ========== CONTROLS PANEL ==========
         controls = [
-            "0-9: Set label",
+            "0: Normal",
+            "1: Cheating",
             "SPACE: Record",
             "c: Calibrate",
             "s: Save",
             "q: Quit"
         ]
         # Controls background
-        cv2.rectangle(frame, (w - 140, 5), (w - 5, 115), (0, 0, 0), -1)
-        cv2.rectangle(frame, (w - 140, 5), (w - 5, 115), (100, 100, 100), 1)
+        cv2.rectangle(frame, (w - 140, 5), (w - 5, 130), (0, 0, 0), -1)
+        cv2.rectangle(frame, (w - 140, 5), (w - 5, 130), (100, 100, 100), 1)
         for i, text in enumerate(controls):
             cv2.putText(frame, text, (w - 135, 25 + i * 18),
                        cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
@@ -746,7 +739,7 @@ class LSTMDatasetCollector:
                 )
             elif key == ord('s'):
                 self.save_session()
-            elif ord('0') <= key <= ord('9'):
+            elif key == ord('0') or key == ord('1'):
                 self.current_label = key - ord('0')
                 print(f"Label: {self.current_label} ({self.LABELS[self.current_label]})")
         
